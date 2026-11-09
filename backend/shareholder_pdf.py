@@ -186,7 +186,7 @@ def render_report(data):
                p(f"待转化 {fmt(pending['count'])} 人 / {money(pending['amount'])}　已放弃 {fmt(dropped['count'])} 人 / {money(dropped['amount'])}",tiny),Spacer(1,16)]
         if product.get('historicalWorkflowUnavailable'):block.insert(-1,p('该时点成交状态待核对，后续修改的实时记录无法完整还原。',tiny))
         story.append(KeepTogether(block))
-    story += section('04','CAPITAL BRIDGE','历史定增金额桥','已停售，仅作留档；不加回当前客户资产。')
+    story += section('04','CAPITAL BRIDGE','历史定增金额桥','业务确认最终数据（固定）；已停售，仅作留档，不加回当前客户资产。' if historical.get('fixed') else '已停售，仅作留档；不加回当前客户资产。')
     historical_rows=[[p(v,tiny) for v in ['历史产品','人数','金额 · USD','占签约金额']]]
     for label,key in [('签约总额','signed'),('已参与','converted'),('放弃','dropped'),('待转化','pending')]:
         item=historical[key]

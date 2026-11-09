@@ -199,3 +199,96 @@ def test_completed_product_amount_is_separate_from_intention(client):
     assert product['pending']['amount']==0
     report=client.get('/api/workspace/dashboard/report?as_of='+today).json()
     assert next(c for c in report['checks'] if c['key']=='priorityIntentAmount')['status']=='pass'
+
+
+def test_fixed_placement_totals_ignore_uploads_and_old_report_overrides(client):
+    publish(client, [master(), assets()])
+    with main.db() as conn:
+        conn.execute('INSERT INTO shareholder_report_adjustments VALUES (?,?,?,?,?,?,?,?,?)',
+            ('old', '2026-09-11', 'historicalConvertedAmount', '1', 'old', 'old', 'admin', 'admin', '2026-09-11'))
+    for as_of in ('2026-09-11', '2026-11-09'):
+        report = client.get('/api/workspace/dashboard/report', params={'as_of': as_of}).json()
+        assert report['historical'] == dict(fixed=True,
+            signed=dict(count=376, amount=44541833), converted=dict(count=107, amount=12759138),
+            dropped=dict(count=269, amount=31782695), pending=dict(count=0, amount=0))
+        assert report['kpis']['placementConvertedAmount'] == 12759138
+        assert not any(o['key'].startswith('historical') for o in report['correctionOptions'])
+        assert not report['adjustments']
+        assert all(c['status']=='pass' for c in report['checks'] if c['key'].startswith('historical'))
+    response = client.post('/api/workspace/dashboard/report/adjustments', json=dict(
+        reportDate='2026-09-11', metric='historicalConvertedAmount', value='1', reason='test', source='test'))
+    assert response.status_code == 422
+
+
+@pytest.mark.parametrize('board', ['priority', 'block'])
+def test_backfilled_departures_survive_roster_read_and_later_updates(client, board):
+    f=source('ICC.xlsx',[('2026.10.28',[(1,dict(A='客户姓名',B='购买计划金额',C='大宗交易金额',D='保险经纪人')),
+        (2,dict(A='甲',B=100,C=200,D='经纪人'))])])
+    publish(client,[master(), f],date='2026-10-30',batches=['2026-10-28'])
+    group=client.post('/api/priority-inferior/product-batches',json=dict(
+        name='来源', participationDate='2026-10-28',activityDates=['2026-10-28'])).json()['id']
+    row=client.get('/api/priority-inferior/product-batches').json()['items'][0]['rosterRows'][0]
+    card=client.post('/api/priority-inferior/participation-batches',json=dict(
+        board=board,name='10.30发车',participationDate='2026-10-30')).json()['id']
+    response=client.patch(f'/api/priority-inferior/product-batches/{group}/roster/{row["id"]}',json=dict(
+        subjectKey=row['subjectKey'],board=board,status='completed',completionBatchId=card,
+        **({'priorityActualAmount':'90'} if board=='priority' else {'blockActualAmount':'180','blockBuyPrice':'6'})))
+    assert response.status_code==200,response.text
+    # Opening this screen synchronizes updated_at even when execution is unchanged.
+    assert client.get('/api/priority-inferior/product-batches').status_code==200
+    product=client.get('/api/workspace/dashboard/report?as_of=2026-10-30').json()['products'][board]
+    assert product['converted']==dict(count=1,amount=90 if board=='priority' else 180)
+    assert product['pending']['count']==0
+    assert not product['historicalWorkflowUnavailable']
+    # Recover old completed records whose intention was already overwritten.
+    with main.db() as conn:
+        conn.execute('UPDATE priority_batch_roster SET priority_amount=?,block_amount=? WHERE id=?', ('0','0',row['id']))
+    recovered=client.get('/api/workspace/dashboard/report?as_of=2026-10-30').json()['products'][board]
+    assert recovered['converted']['count']==1
+    with main.db() as conn:
+        conn.execute('UPDATE priority_batch_roster SET priority_amount=?,block_amount=? WHERE id=?', ('100','200',row['id']))
+    empty=source('ICC.xlsx',[('2026.10.28',[(1,dict(A='客户姓名',B='购买计划金额',C='大宗交易金额',D='保险经纪人')),
+        (2,dict(A='甲',B=0,C=0,D='经纪人'))])])
+    publish(client,[empty],date='2026-10-30',batches=['2026-10-28'])
+    assert client.get('/api/priority-inferior/product-batches').status_code==200
+    after_upload=client.get('/api/workspace/dashboard/report?as_of=2026-10-30').json()['products'][board]
+    assert after_upload['signed']['amount']==(100 if board=='priority' else 200)
+    assert after_upload['converted']==product['converted']
+    before=client.get('/api/workspace/dashboard/report?as_of=2026-10-28').json()['products'][board]
+    assert before['converted']['count']==0
+    # A later departure must become selectable even without a newer workbook.
+    assert client.patch('/api/priority-inferior/participation-batches/'+card,json=dict(
+        board=board,name='11.02发车',participationDate='2026-11-02')).status_code==200
+    latest=client.get('/api/workspace/dashboard/report').json()
+    assert latest['asOf']=='2026-11-02'
+    assert '2026-11-02' in latest['reportDates']
+    assert latest['products'][board]['converted']['count']==1
+    assert client.get('/api/workspace/dashboard/report?as_of=2026-10-30').json()['products'][board]['converted']['count']==0
+
+
+def test_legacy_block_executions_are_included_without_polluting_fixed_placement(client):
+    publish(client,[master()])
+    customer=client.get('/api/customers').json()['items'][0]
+    batch=client.post('/api/batches',json=dict(name='大宗交易客户',closeDate='2026-09-23',status='已完成')).json()['batch']
+    response=client.post(f'/api/batches/{batch["id"]}/participations',json=dict(
+        customerId=customer['id'],status='已参与',intentAmount=100,actualAmount=90))
+    assert response.status_code==201,response.text
+    result=client.get('/api/workspace/dashboard/report?as_of=2026-10-30').json()
+    assert result['products']['block']['converted']==dict(count=1,amount=90)
+    assert result['products']['block']['signed']==dict(count=1,amount=100)
+    assert result['historical']['converted']==dict(count=107,amount=12759138)
+    assert client.get('/api/workspace/dashboard/report?as_of=2026-09-11').json()['products']['block']['converted']['count']==0
+    # The same migrated trade in the new card must not be added twice.
+    publish(client,[icc(amount='0')])
+    group=client.post('/api/priority-inferior/product-batches',json=dict(
+        name='大宗来源', participationDate='2026-09-23',activityDates=['2026-09-09'])).json()['id']
+    card=client.post('/api/priority-inferior/participation-batches',json=dict(
+        board='block',name='旧大宗迁移',participationDate='2026-09-23')).json()['id']
+    key=next(r['key'] for r in client.get('/api/workspace/customers').json()['items'] if customer['id'] in r['crmIds'])
+    response=client.post(f'/api/priority-inferior/product-batches/{group}/roster',json=dict(
+        subjectKey=key,board='block',blockAmount='100',blockActualAmount='90',blockBuyPrice='6',
+        status='completed',completionBatchId=card))
+    assert response.status_code==201,response.text
+    report=client.get('/api/workspace/dashboard/report?as_of=2026-10-30').json()
+    assert report['products']['block']['converted']==dict(count=1,amount=90)
+    assert any(c['key']=='blockDuplicateExecutions' for c in report['checks'])

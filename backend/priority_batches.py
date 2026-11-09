@@ -386,8 +386,8 @@ def install(app: Any, db: Callable, current_user: Callable, now_iso: Callable,
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(batch_id,subject_key) DO UPDATE SET
                 activity_key=excluded.activity_key,tw_code=excluded.tw_code,customer_name=excluded.customer_name,
-                priority_amount=CASE WHEN priority_batch_roster.priority_manual=1 THEN priority_batch_roster.priority_amount ELSE excluded.priority_amount END,
-                block_amount=CASE WHEN priority_batch_roster.block_manual=1 THEN priority_batch_roster.block_amount ELSE excluded.block_amount END,
+                priority_amount=CASE WHEN priority_batch_roster.priority_manual=1 OR priority_batch_roster.priority_status='completed' THEN priority_batch_roster.priority_amount ELSE excluded.priority_amount END,
+                block_amount=CASE WHEN priority_batch_roster.block_manual=1 OR priority_batch_roster.block_status='completed' THEN priority_batch_roster.block_amount ELSE excluded.block_amount END,
                 priority_status=CASE WHEN ((priority_batch_roster.priority_manual=1 AND CAST(priority_batch_roster.priority_amount AS DECIMAL)<=0) OR (priority_batch_roster.priority_manual=0 AND CAST(excluded.priority_amount AS DECIMAL)<=0)) AND priority_batch_roster.priority_status='followup' THEN 'none' ELSE priority_batch_roster.priority_status END,
                 block_status=CASE WHEN ((priority_batch_roster.block_manual=1 AND CAST(priority_batch_roster.block_amount AS DECIMAL)<=0) OR (priority_batch_roster.block_manual=0 AND CAST(excluded.block_amount AS DECIMAL)<=0)) AND priority_batch_roster.block_status='followup' THEN 'none' ELSE priority_batch_roster.block_status END,
                 updated_at=excluded.updated_at''',

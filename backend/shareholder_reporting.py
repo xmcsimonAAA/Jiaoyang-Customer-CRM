@@ -4,6 +4,15 @@ from decimal import Decimal, InvalidOperation
 
 from fastapi import HTTPException
 
+# Final aggregate confirmed by the business on 2026-11-09. Report-only;
+# archived customer records and current assets are never rewritten.
+FINAL_PLACEMENT = {
+    'signed': {'count': 376, 'amount': 44541833},
+    'converted': {'count': 107, 'amount': 12759138},
+    'dropped': {'count': 269, 'amount': 31782695},
+    'pending': {'count': 0, 'amount': 0},
+}
+
 SCHEMA = """CREATE TABLE IF NOT EXISTS shareholder_report_adjustments (
  id TEXT PRIMARY KEY, report_date TEXT NOT NULL, metric TEXT NOT NULL,
  value TEXT, reason TEXT NOT NULL, source TEXT NOT NULL,
@@ -12,7 +21,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS shareholder_report_adjustments (
 METRICS = {
     'registered': '注册客户人数', 'opened': '开户成功人数', 'price': 'XMAX 估值单价（USD）',
     **{prefix + key: label + suffix
-       for prefix, label in [('historical', '历史定增'), ('priority', '购买计划'), ('block', '大宗交易')]
+       for prefix, label in [('priority', '购买计划'), ('block', '大宗交易')]
        for key, suffix in [('SignedCount', '意向/签约人数'), ('SignedAmount', '意向/签约金额'),
                            ('ConvertedCount', '已参与人数'), ('ConvertedAmount', '实际参与金额'),
                            ('DroppedCount', '放弃人数'), ('DroppedAmount', '放弃意向金额'),
@@ -48,6 +57,27 @@ def build_report(conn, all_heads, people, user, as_of=''):
     datasets = {kind: sorted([d for d in all_heads.values() if d['kind'] == kind and d.get('head_id')],
                             key=lambda d: d['business_date']) for kind in ('master', 'assets', 'secondary', 'icc')}
     dates = sorted({d['business_date'] for items in datasets.values() for d in items})
+    cards = {r['id']: dict(r) for r in conn.execute('SELECT * FROM priority_completion_batches').fetchall()}
+    crm = {c['id']: c for p in people.values() for c in p['crm']}
+    placements = []
+    if crm:
+        placements = [dict(r) for r in conn.execute(
+            'SELECT bp.*,b.name batch_name,b.close_date batch_date FROM batch_participations bp JOIN placement_batches b ON b.id=bp.batch_id '
+            'WHERE bp.customer_id IN (' + ','.join('?' for _ in crm) + ')', tuple(crm)).fetchall()]
+    # A new departure can happen without another asset workbook upload.
+    # Offer its business date as a report date rather than remaining stuck on
+    # the last upload date and silently omitting subsequent executions.
+    executions = [dict(r) for r in conn.execute('SELECT * FROM priority_batch_roster').fetchall()]
+    business_dates = {r['batch_date'] for r in placements if '大宗' in r['batch_name'] and
+                      r['status'] in {'已参与', '资金到账'} and r['batch_date']}
+    for row in executions:
+        if row['subject_key'] not in people:
+            continue
+        for board in ('priority', 'block'):
+            card = cards.get(row[board+'_completion_batch_id'])
+            if row[board+'_status'] == 'completed' and card and card['board'] == board:
+                business_dates.add(card['participation_date'])
+    dates = sorted(set(dates) | business_dates)
     try:
         selected = date.fromisoformat(as_of).isoformat() if as_of else (dates[-1] if dates else date.today().isoformat())
     except ValueError as exc:
@@ -95,12 +125,7 @@ def build_report(conn, all_heads, people, user, as_of=''):
         key = r.get('twCode') or str(r.get('sourceRow'))
         customer_assets[key] = customer_assets.get(key, Decimal(0)) + dec(r['assetUsd'])
     top10 = sum(sorted(customer_assets.values(), reverse=True)[:10], Decimal(0))
-    crm = {c['id']: c for p in people.values() for c in p['crm']}
-    placements = []
-    if crm:
-        placements = [dict(r) for r in conn.execute(
-            'SELECT bp.*,b.name batch_name FROM batch_participations bp JOIN placement_batches b ON b.id=bp.batch_id '
-            'WHERE bp.customer_id IN (' + ','.join('?' for _ in crm) + ')', tuple(crm)).fetchall()]
+    legacy_blocks = [r for r in placements if '大宗' in r['batch_name']]
     placements = [r for r in placements if '大宗' not in r['batch_name']]
 
     def pair(rows, field):
@@ -110,16 +135,9 @@ def build_report(conn, all_heads, people, user, as_of=''):
                       converted=pair([r for r in placements if r['status'] in {'已参与', '资金到账'}], 'actual_amount'),
                       dropped=pair([r for r in placements if r['status'] == '未参与'], 'intent_amount'),
                       pending=pair([r for r in placements if r['status'] == '已锁定'], 'intent_amount'))
-    onsite, single = summary.get('onsite') or {}, summary.get('singleSign') or {}
-    if onsite.get('signed', {}).get('count') is not None:
-        for key in historical:
-            source = onsite.get(key) or {}
-            extra = single.get(key) or {}
-            if key == 'signed':
-                extra = dict(count=single.get('consulted'), amount=None)
-            # Never add a count to a dollar amount when a source amount is absent.
-            historical[key] = dict(count=int(dec(source.get('count')) + dec(extra.get('count'))),
-                                   amount=float(dec(source.get('amount')) + dec(extra.get('amount'))))
+    if user.get('customerScope') == 'all':
+        historical = {key: dict(value) for key, value in FINAL_PLACEMENT.items()}
+        historical['fixed'] = True
 
     from backend.priority_batches import rollup_activity
     visible_heads = {k: d for k, d in all_heads.items() if d['business_date'] <= selected}
@@ -130,29 +148,50 @@ def build_report(conn, all_heads, people, user, as_of=''):
         key = (r.get('productBatchId', ''), r['subjectKey'])
         if key not in sources or sources[key].get('activityDate', '') <= r.get('activityDate', ''):
             sources[key] = dict(r)
-    cards = {r['id']: dict(r) for r in conn.execute('SELECT * FROM priority_completion_batches').fetchall()}
-    roster = [dict(r) for r in conn.execute('SELECT * FROM priority_batch_roster').fetchall()
+    roster = [r for r in executions
               if r['subject_key'] in visible or any(k[1] == r['subject_key'] for k in sources)]
     products = {}
+    block_overlaps = 0
     for board, amount_field in [('priority', 'agreementAmountUsd'), ('block', 'blockAgreementAmountUsd')]:
         entries = {key: dict(intent=dec(r.get(amount_field)), actual=Decimal(0), status='following', subject=key[1]) for key, r in sources.items()}
         live_records_later = 0
         for r in roster:
             key = (r['batch_id'], r['subject_key'])
-            if r['created_at'][:10] > selected:
-                continue
-            # These live workflow records have no historical revision stream. Do not backdate later changes.
-            if r['updated_at'][:10] > selected:
-                live_records_later += 1
-                continue
             status = r[board+'_status']
-            if status == 'completed':
-                card = cards.get(r[board+'_completion_batch_id'])
-                if not card or card['participation_date'] > selected:
-                    status = 'following'
+            card = cards.get(r[board+'_completion_batch_id'])
+            # A completion's business date is its departure date, not the date
+            # it was keyed in or last synchronized by opening the roster.
+            if status == 'completed' and card and card['board'] == board:
+                if card['participation_date'] > selected:
+                    continue  # Retain source intention, never backdate execution.
+            else:
+                if r['created_at'][:10] > selected:
+                    continue
+                if r['updated_at'][:10] > selected and (r[board+'_manual'] or status not in {'none', 'followup'}):
+                    live_records_later += 1
+                    continue
+                if status == 'completed':
+                    live_records_later += 1
+                    continue
             entries[key] = dict(intent=dec(r[board+'_amount']), actual=dec(r[board+'_actual_amount']),
-                                status=status, subject=r['subject_key'])
-        selected_rows = [r for r in entries.values() if r['intent'] > 0 and r['status'] not in {'none', 'removed'}]
+                                status=status, subject=r['subject_key'], executionDate=card['participation_date'] if status == 'completed' and card else '')
+        if board == 'block':
+            for row in legacy_blocks:
+                if row['status'] not in {'已参与', '资金到账'} or not row['batch_date'] or row['batch_date'] > selected:
+                    continue
+                person = next((p for p in people.values() if any(c['id'] == row['customer_id'] for c in p['crm'])), None)
+                if person is None:
+                    continue
+                actual = dec(row['actual_amount'])
+                # A migrated execution represented in both stores is counted once.
+                if any(not key[0].startswith('legacy:') and e['status'] == 'completed' and e['subject'] == person['key'] and
+                       e.get('executionDate') == row['batch_date'] and e['actual'] == actual for key, e in entries.items()):
+                    block_overlaps += 1
+                    continue
+                entries[('legacy:'+row['id'], person['key'])] = dict(
+                    intent=dec(row['intent_amount']) or actual, actual=actual, status='completed',
+                    subject=person['key'], executionDate=row['batch_date'])
+        selected_rows = [r for r in entries.values() if (r['intent'] > 0 or (r['status'] == 'completed' and r['actual'] > 0)) and r['status'] not in {'none', 'removed'}]
         def product_pair(rows, field):
             return dict(count=len({r['subject'] for r in rows}), amount=float(sum((r[field] for r in rows), Decimal(0))))
         completed = [r for r in selected_rows if r['status'] == 'completed']
@@ -174,7 +213,8 @@ def build_report(conn, all_heads, people, user, as_of=''):
                     automatic[prefix+key.title()+suffix.title()] = entry[suffix]
     effective = dict(automatic)
     for metric, item in active.items():
-        effective[metric] = float(dec(item['value']))
+        if metric in METRICS:
+            effective[metric] = float(dec(item['value']))
     registered, opened = effective['registered'], effective['opened']
     rate = round(opened/registered*100, 2) if registered and opened is not None else None
     for prefix, product in [('historical', historical), *products.items()]:
@@ -193,6 +233,9 @@ def build_report(conn, all_heads, people, user, as_of=''):
                          **{key+'Quantity': float(value) if holding else None for key, value in totals.items()},
                          **{key+'Holders': sum(dec(r.get(key+'Quantity'))>0 for r in holding_rows) if holding else None for key in totals})
     checks = []
+    if block_overlaps:
+        checks.append(dict(key='blockDuplicateExecutions', status='review',
+            label=f'{block_overlaps} 条旧大宗成交与新发车记录客户、日期、金额一致，暂按同一成交计一次；请核对是否为独立交易。'))
     for kind, label in [('master', '客户名单'), ('assets', '客户资产明细'), ('secondary', '分类持仓')]:
         if latest(kind, selected) is None:
             checks.append(dict(key=kind+'SourceMissing', label=f'截至本期尚无{label}来源；相关指标无法完整核对。', status='review'))
@@ -218,9 +261,6 @@ def build_report(conn, all_heads, people, user, as_of=''):
             checks.append(dict(key=board+'History', label='该时点的成交状态无法从之后修改的实时记录完整还原，请核对或提供人工修订。', status='review'))
     if registered is not None and opened is not None and opened > registered:
         checks.append(dict(key='registrationCoverage', label='开户人数超过注册名单人数，请核对来源日期与覆盖范围。', status='review'))
-    if onsite.get('signed', {}).get('count') is not None and single.get('consulted') is not None:
-        if single.get('signed', {}).get('amount') is None:
-            checks.append(dict(key='singleSignAmount', label='原表只提供单签咨询人数，未提供单签签约金额；历史签约金额需核对，不能用人数或实际成交额代替。', status='review'))
     trend = []
     for when in [d for d in dates if d <= selected]:
         m, a, h = [latest(k, when) for k in ('master', 'assets', 'secondary')]
@@ -245,11 +285,12 @@ def build_report(conn, all_heads, people, user, as_of=''):
                 funnel=dict(registration=dict(total=registered, opened=opened, rate=rate), onsite=historical),
                 products=products, historical=historical, holdings=holding_result,
                 priority=dict(participants=p['signed']['count'], agreementUsd=p['signed']['amount'], pendingIdentities=p['pendingIdentities']),
-                trend=trend, checks=checks, adjustments=list(active.values()),
+                trend=trend, checks=checks, adjustments=[item for metric, item in active.items() if metric in METRICS],
                 correctionOptions=[dict(key=k, label=v, automatic=automatic.get(k), effective=effective.get(k)) for k,v in METRICS.items()],
                 correctionHistory=history if can_edit(user) else [], canEdit=can_edit(user),
                 notes=['资产净额包含零及负数；分层按原始账户计，开户人数按有数值资产记录的 TW 去重。',
                        '持仓以该时点最新完整持仓表为准，三类独立统计；持仓人数总计按 TW 去重，分类人数可交叉。',
                        '购买计划与大宗的意向金额、实际成交金额分别统计；差额不代表待转化金额。',
-                       '历史定增已停售，仅作留档，不加回当前客户资产。历史时点的实时业务状态若不可还原，将标记待核对。',
+                       '全量报告历史定增采用 2026-11-09 业务确认的最终汇总（现场 300 + 单签 76），固定留档，不随上传变化，不加回当前资产。',
+                       '购买计划及大宗已完成记录按发车日期纳入；后补录入不影响所属期。旧大宗成交合并统计，同客户同日同金额的迁移记录去重。',
                        '估值价格为来源或人工提供的报告价格，非实时报价；缺失时不计算市值。'])
