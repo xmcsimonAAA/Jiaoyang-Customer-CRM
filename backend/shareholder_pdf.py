@@ -135,6 +135,61 @@ def render_report(data):
             for i in sorted({available[0][0],available[len(available)//2][0],latest[0]}):
                 c.setFillColor(muted);c.setFont('Helvetica',6);c.drawCentredString(x(i),9,series[i]['date'][5:])
 
+    def draw_cover(canvas, doc):
+        page_width, page_height = doc.pagesize
+        canvas.saveState()
+        canvas.setFillColor(colors.HexColor('#102a32'))
+        canvas.rect(0, 0, page_width, page_height, fill=1, stroke=0)
+        canvas.setFillColor(colors.HexColor('#d9e878'))
+        canvas.rect(0, page_height-9, page_width, 9, fill=1, stroke=0)
+        canvas.setFillColor(colors.HexColor('#244b4b'))
+        canvas.circle(page_width-88, page_height-84, 76, fill=1, stroke=0)
+        canvas.setFillColor(colors.HexColor('#183b40'))
+        canvas.circle(page_width-88, page_height-84, 52, fill=1, stroke=0)
+        canvas.setFillColor(colors.HexColor('#d9e878'))
+        canvas.setFont('Helvetica-Bold', 9)
+        canvas.drawString(40, page_height-52, 'JY  /  INVESTOR BRIEFING')
+        canvas.setFillColor(colors.HexColor('#dce7df'))
+        canvas.setFont(cjk_font, 9)
+        canvas.drawString(40, page_height-75, '股东及管理层报告')
+        canvas.setFillColor(colors.white)
+        canvas.setFont(cjk_font, 24)
+        canvas.drawString(40, page_height-113, '港安客户资产与业务经营报告')
+        canvas.setFillColor(colors.HexColor('#c7d4cc'))
+        canvas.setFont(cjk_font, 9)
+        canvas.drawString(40, page_height-137, '资产结构、客户转化与在售产品的经营全景')
+        canvas.setFillColor(colors.HexColor('#d9e878'))
+        canvas.setFont('Helvetica-Bold', 10)
+        canvas.drawString(40, page_height-160, 'SHAREHOLDER REPORT  ·  '+str(data['asOf']))
+        canvas.setStrokeColor(colors.HexColor('#65817a'))
+        canvas.setLineWidth(.7)
+        canvas.line(40, page_height-179, page_width-40, page_height-179)
+        canvas.setFillColor(colors.HexColor('#c7d4cc'))
+        canvas.setFont(cjk_font, 8)
+        canvas.drawString(40, page_height-198, '数据范围　'+str(data['scope']))
+        values=[('客户资产净额',money(a['totalUsd'])),('开户成功率',percent(k['accountSuccessRate'])),
+                ('XMAX 总持仓',fmt(h['quantity'])+' SHARES'),('购买计划意向',money(products['priority']['signed']['amount']))]
+        gap=8
+        card_width=(page_width-80-gap*3)/4
+        card_y=page_height-302
+        for index,(label,value) in enumerate(values):
+            x=40+index*(card_width+gap)
+            canvas.setFillColor(colors.HexColor('#193b40'))
+            canvas.roundRect(x,card_y,card_width,76,7,fill=1,stroke=0)
+            canvas.setFillColor(colors.HexColor('#c7d4cc'))
+            canvas.setFont(cjk_font,7)
+            canvas.drawString(x+9,card_y+55,label)
+            canvas.setFillColor(colors.white)
+            canvas.setFont('Helvetica-Bold',10 if len(value)<13 else 8)
+            canvas.drawString(x+9,card_y+32,value)
+        canvas.setStrokeColor(colors.HexColor('#65817a'))
+        canvas.line(40, 47, page_width-40, 47)
+        canvas.setFillColor(colors.HexColor('#c7d4cc'))
+        canvas.setFont('Helvetica', 7)
+        canvas.drawString(40, 30, 'JY CUSTOMER OPERATIONS  /  CONFIDENTIAL')
+        canvas.drawRightString(page_width-40, 30, str(data['asOf']))
+        canvas.restoreState()
+
     stream=BytesIO()
     doc=SimpleDocTemplate(stream,pagesize=(595.28,841.89),rightMargin=40,leftMargin=40,topMargin=33,bottomMargin=37,
                           title='港安客户资产与业务经营报告 '+data['asOf'],author='JY Customer Operations')
@@ -142,7 +197,7 @@ def render_report(data):
     story=[]
     k,a,h=data['kpis'],data['assets'],data['holdings']
     historical,products=data['historical'],data['products']
-    story += [p('JY INVESTOR BRIEFING / '+data['asOf'][:4],eyebrow),p('港安客户资产与业务经营报告',title),
+    story += [PageBreak(),p('JY INVESTOR BRIEFING / '+data['asOf'][:4],eyebrow),p('港安客户资产与业务经营报告',title),
               p('资产结构、客户转化与在售产品的经营全景',tiny),Spacer(1,12)]
     source_names=dict(master='客户名单',assets='资产明细',secondary='分类持仓',icc='ICC 活动')
     source_text=' · '.join(f'{source_names[key]} {value}' for key,value in data['sourceDates'].items() if value)
@@ -155,9 +210,12 @@ def render_report(data):
     cards=[]
     for label,value,note in metrics:
         cards.append([p(label,tiny),Spacer(1,4),rich('<font name="Times-Roman" size="14">'+escape(value)+'</font>'),Spacer(1,4),p(note,tiny)])
-    kpi=Table([cards],colWidths=[width/5]*5)
-    kpi.setStyle(TableStyle([('LINEABOVE',(0,0),(-1,0),1.1,ink),('LINEBELOW',(0,0),(-1,0),.5,rule),
-                            ('VALIGN',(0,0),(-1,-1),'TOP'),('TOPPADDING',(0,0),(-1,-1),10),('BOTTOMPADDING',(0,0),(-1,-1),10)]))
+    kpi=Table([[card[0] for card in cards],[card[2] for card in cards],[card[4] for card in cards]],
+              colWidths=[width/5]*5,rowHeights=[22,34,34])
+    kpi.setStyle(TableStyle([('LINEABOVE',(0,0),(-1,0),1.1,ink),('LINEBELOW',(0,-1),(-1,-1),.5,rule),
+                            ('LINEBEFORE',(1,0),(-1,-1),.5,rule),('VALIGN',(0,0),(-1,-1),'MIDDLE'),
+                            ('LEFTPADDING',(0,0),(-1,-1),8),('RIGHTPADDING',(0,0),(-1,-1),8),
+                            ('TOPPADDING',(0,0),(-1,-1),7),('BOTTOMPADDING',(0,0),(-1,-1),7)]))
     story.append(kpi)
     story += section('01','ASSET COMPOSITION','客户资产分层','账户数量与资产贡献并列；零资产和负资产均保留。')
     asset_table=[[p(v,tiny) for v in ['资产分层','账户数','占比','资产 USD','资产占比']]]
@@ -217,8 +275,10 @@ def render_report(data):
                   p(f"依据：{adjustment['source']}；原因：{adjustment['reason']}",tiny)]
     story += [Spacer(1,10),p('统计口径',body)] + [p(note,tiny) for note in data['notes']]
     def footer(canvas,doc):
+        if doc.page == 1:
+            return
         canvas.setStrokeColor(rule);canvas.setLineWidth(.5);canvas.line(40,29,555,29)
         canvas.setFillColor(muted);canvas.setFont('Helvetica',7);canvas.drawString(40,17,'JY Customer Operations / CONFIDENTIAL')
         canvas.drawRightString(555,17,f"{data['asOf']}   |   {doc.page}")
-    doc.build(story,onFirstPage=footer,onLaterPages=footer,canvasmaker=Canvas)
+    doc.build(story,onFirstPage=draw_cover,onLaterPages=footer,canvasmaker=Canvas)
     return stream.getvalue()

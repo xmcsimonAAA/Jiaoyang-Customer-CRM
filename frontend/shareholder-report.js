@@ -108,7 +108,14 @@ async function renderShareholderReport(content) {
   state.shareholderAsOf=data.asOf;
   content.innerHTML=shareholderReportMarkup(data);
   content.querySelector('#shareholder-as-of')?.addEventListener('change',event=>{state.shareholderAsOf=event.target.value;renderShareholderReport(content).catch(error=>toast(error.message));});
-  content.querySelector('#print-shareholder-report')?.addEventListener('click',()=>window.print());
+  content.querySelector('#print-shareholder-report')?.addEventListener('click',()=>{
+    const previousTitle=document.title;
+    document.title=`港安客户资产与业务经营报告_${data.asOf}`;
+    const restoreTitle=()=>{document.title=previousTitle;window.removeEventListener('afterprint',restoreTitle);};
+    window.addEventListener('afterprint',restoreTitle);
+    window.print();
+    setTimeout(restoreTitle,1500);
+  });
   content.querySelector('#download-shareholder-report')?.addEventListener('click',()=>downloadShareholderReport(data));
   content.querySelector('#correct-shareholder-report')?.addEventListener('click',()=>openShareholderCorrection(data,content));
 }

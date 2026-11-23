@@ -73,7 +73,7 @@ async function completeRoster(row, board, actual, price, completionBatchId, refr
 }
 
 async function renderPriorityRosterBatches(panel, board) {
-  panel.innerHTML = '<div class="p-empty"><p role="status">正在读取批次客户…</p></div>';
+  panel.innerHTML = busyMarkup("正在读取批次客户…", "正在同步活动和发车批次。", "operation-busy-page");
   try {
     const data = await pget('product-batches'); const canEdit = priorityProductBatchCanEdit();
     const refresh = async () => renderPriorityRosterBatches(panel, board);
@@ -128,7 +128,7 @@ async function renderPriorityRosterBatches(panel, board) {
 async function renderPriorityBlockBatches(panel) { return renderPriorityRosterBatches(panel, 'block'); }
 
 async function renderBlockTrading(content) {
-  content.innerHTML = `<section class="section"><div id="block-trading-panel" class="priority-page"></div></section>`;
+  content.innerHTML = `<section class="section"><div id="block-trading-panel" class="priority-page">${busyMarkup("正在读取大宗交易资料…", "正在同步发车批次和客户跟进。", "operation-busy-page")}</div></section>`;
   const panel = content.querySelector('#block-trading-panel');
   try { priorityState.data = await pget('overview'); } catch { /* Existing batch data remains usable if the customer lookup is unavailable. */ }
   await renderPriorityBlockBatches(panel);
@@ -170,7 +170,7 @@ function priorityProductBatchEditor(item, activityOptions, onSaved, board = 'pri
 }
 
 async function renderPriorityProductBatches(panel) {
-  panel.innerHTML = '<div class="p-empty"><p role="status">正在读取参与批次…</p></div>';
+  panel.innerHTML = busyMarkup("正在读取参与批次…", "正在同步参与批次和客户跟进。", "operation-busy-page");
   try {
     const data = await pget('product-batches');
     priorityState.productBatches = data.items || [];

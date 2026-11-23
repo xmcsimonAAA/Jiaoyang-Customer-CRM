@@ -12,7 +12,7 @@ async function renderPriority(content) {
   if (priorityState.userId !== state.user.id) {
     Object.assign(priorityState, {userId:state.user.id, preview:null, rows:[], data:null, query:'', broker:'', owner:'', participation:'', secondary:'', holding:'', type:'', minimum:'', maximum:''});
   }
-  content.innerHTML = '<div class="priority-page"><p role="status">正在读取购买计划资料…</p></div>';
+  content.innerHTML = `<div class="priority-page">${busyMarkup("正在读取购买计划资料…", "正在同步最新活动与客户数据。", "operation-busy-page")}</div>`;
   const data = await pget(`overview${priorityState.asOf ? `?asOf=${encodeURIComponent(priorityState.asOf)}` : ''}`);
   if (state.view !== 'priority') return;
   priorityState.data = data;

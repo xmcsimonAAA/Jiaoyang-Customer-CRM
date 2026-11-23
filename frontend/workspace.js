@@ -64,7 +64,7 @@ async function renderPlacementArchive(content) {
   content.innerHTML=`<div class="section-heading"><div><div class="eyebrow">历史资料 · 只读</div><h3>历史定增</h3><p>定增业务已停止。原批次、参与金额和股数保留查阅。</p></div></div><div class="batch-cards">${data.items.map(batch=>`<button type="button" class="batch-card" data-archive-batch="${esc(batch.id)}"><div><span class="eyebrow">历史定增</span>${tag('只读','gray')}</div><h3>${esc(batch.name)}</h3><p>${esc(batch.close_date||'日期未提供')} · ${batch.customer_count||0} 位相关客户</p><div class="batch-metrics"><span><small>参与记录</small><b>${batch.participation_count||0}</b></span><span><small>已参与</small><b>${batch.closed_count||0}</b></span></div><footer>历史实际参与 ${money(batch.actual_amount)} · 查看详情 →</footer></button>`).join('')||'<section class="section"><div class="empty">暂无历史定增批次</div></section>'}</div><section id="placement-archive-detail"></section>`;
   content.querySelectorAll('[data-archive-batch]').forEach(button=>button.onclick=async()=>{
     const target=content.querySelector('#placement-archive-detail');
-    target.innerHTML='<div class="empty">正在读取历史记录…</div>';
+    target.innerHTML=busyMarkup("正在读取历史记录…", "正在同步历史客户资料。", "operation-busy-page");
     try {
       const batchId=button.dataset.archiveBatch;
       const result=await api(`/api/batches/${encodeURIComponent(batchId)}/participations`);

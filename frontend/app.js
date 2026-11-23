@@ -42,7 +42,7 @@ const tag = (value, tone = "gray") => `<span class="tag ${tone}">${esc(value || 
 const toneFor = (value) => ["已参与", "已开户", "资金到账", "已完成"].includes(value) ? "teal" : ["已流失", "开户失败"].includes(value) ? "red" : ["已锁定", "批次确认", "开放中"].includes(value) ? "amber" : "gray";
 const roleTone = (role) => role === "manager" ? "teal" : role === "supervisor" ? "amber" : "cyan";
 const toast = (message) => { const node = document.querySelector("#toast"); node.textContent = message; node.classList.add("show"); setTimeout(() => node.classList.remove("show"), 2400); };
-const busyMarkup = (title, detail) => `<div class="operation-busy" role="status" aria-live="polite"><span class="operation-spinner" aria-hidden="true"></span><div><strong>${esc(title)}</strong><small>${esc(detail)}</small></div></div>`;
+const busyMarkup = (title, detail, extraClass = "") => `<div class="operation-busy ${esc(extraClass)}" role="status" aria-live="polite"><span class="operation-spinner" aria-hidden="true"></span><div><strong>${esc(title)}</strong><small>${esc(detail)}</small></div></div>`;
 function setBusyButton(button, busy, label = "处理中...") {
   if (!button) return;
   if (busy) {
@@ -153,10 +153,10 @@ async function navigate(view, options = {}) {
   state.view = view; if (view === "customers" && previousView !== "customers" && !options.preserveWorkflow) { state.workflow = "all"; state.metric = ""; }
   if (!options.preserveRoute && window.location.hash !== `#${view}`) history.replaceState(null, "", `${window.location.pathname}${window.location.search}#${view}`);
   renderShell(); const title = {dashboard:"工作台", "shared-import":"客户中心 · 共用资料更新", "placement-dashboard":"定增 · 经营分析", "shareholder-report":"股东报告 · 经营与资产", directory:"客户中心 · 全部客户", customers:"定增 · 业务客户", placement:"历史定增", "block-trading":"大宗交易", priority:"购买计划", followups:"我的跟进", "followup-monitor":"跟进监控", imports:"定增 · 资料录入", reviews:"导入复核", assignments:"客户归属", fields:"表头管理", bindings:"顾问绑定", permissions:"权限设置", audit:"审计日志"}[view]; document.querySelector("#page-title").textContent = title;
-  const content = document.querySelector("#content"); content.innerHTML = `<div class="empty">正在同步数据...</div>`;
+  const content = document.querySelector("#content"); content.innerHTML = busyMarkup("正在加载页面", "正在同步最新业务数据，请稍候。", "operation-busy-page");
   try { if (view === "shared-import") renderSharedImport(content); else if (view === "directory") await renderCustomerDirectory(content); else if (view === "dashboard") await renderSharedDashboard(content); else if (view === "placement-dashboard") await renderDashboard(content); else if (view === "shareholder-report" && state.user.canViewShareholderReport) await renderShareholderReport(content); else if (view === "customers") await renderCustomers(content); else if (view === "placement") await renderPlacementArchive(content); else if (view === "block-trading") await renderBlockTrading(content); else if (view === "priority") await renderPriority(content); else if (view === "followups") await renderUnifiedFollowups(content); else if (view === "followup-monitor") await renderFollowupMonitor(content); else if (view === "imports") renderImports(content); else if (view === "reviews") await renderImportReviews(content); else if (view === "assignments") await renderCustomerAssignments(content); else if (view === "fields") await renderFields(content); else if (view === "bindings") await renderAdvisorBindings(content); else if (view === "permissions") await renderPermissions(content); else if (view === "audit") await renderAudit(content); } catch (err) { content.innerHTML = `<section class="section"><div class="empty">${esc(err.message)}</div></section>`; }
   if (view === "imports" && state.user.canImportCustomers && !state.user.canManageCrmPermissions && !document.querySelector("#import-history")) {
-    content.insertAdjacentHTML("beforeend", `<section class="section import-history" id="import-history"><div class="empty">正在读取导入批次...</div></section>`);
+    content.insertAdjacentHTML("beforeend", `<section class="section import-history" id="import-history">${busyMarkup("正在读取导入批次…", "正在同步导入历史记录。", "operation-busy-page")}</section>`);
     renderImportHistory();
   }
   placementNavigation(content);

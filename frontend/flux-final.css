@@ -1445,6 +1445,30 @@ body { font-size: 14px; }
 @keyframes operation-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .operation-spinner { animation: none; border-top-color: #7b9225; } }
 
+.operation-busy-page {
+  flex-direction: column;
+  gap: 12px;
+  min-height: clamp(260px, calc(100vh - 170px), 720px);
+  margin: 0;
+  padding: 32px 24px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: center;
+}
+.operation-busy-page .operation-spinner {
+  width: 32px;
+  height: 32px;
+  border-width: 4px;
+  border-top-color: #263d30;
+  box-shadow: 0 0 0 6px rgba(38, 61, 48, .07);
+}
+.operation-busy-page strong { font-size: 15px; }
+.operation-busy-page small { max-width: 300px; }
+@media (max-width: 620px) {
+  .operation-busy-page { min-height: calc(100vh - 140px); padding-inline: 16px; }
+}
+
 .wizard-progress { gap: 10px; }
 .wizard-progress span { font-size: 11px; }
 .wizard-progress strong { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
