@@ -11,3 +11,43 @@
   .report-kpi strong { font-size: 16px; }
 }
 @media print{html,body{background:white!important;margin:0!important}.shell{display:block!important;border:0!important;margin:0!important;box-shadow:none!important}.sidebar,.topbar,.mobile-actions,.shareholder-controls,.brief-export-toolbar{display:none!important}.main{min-height:0!important}.content{padding:0!important;max-width:none!important}.shareholder-report{max-width:none;padding:0;font-size:10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}.shareholder-hero h3{font-size:24px}.shareholder-hero>p{font-size:9px;margin-bottom:12px}.shareholder-hero-meta{gap:6px 12px;font-size:8px}.report-kpi-grid{grid-template-columns:1.2fr 1fr 1.1fr 1fr 1.2fr;break-inside:avoid}.report-kpi{padding:8px!important;border-bottom:0}.report-kpi strong{font-size:16px}.report-kpi span{font-size:8px}.report-kpi small{font-size:7px}.brief-section{margin-top:18px}.brief-section-head{margin-bottom:12px;break-after:avoid}.brief-section-head h4{font-size:19px}.brief-section-head p,.brief-section-note{font-size:8px}.brief-eyebrow{font-size:8px}.brief-asset-layout{grid-template-columns:150px 1fr;gap:22px}.report-donut-wrap{width:145px;height:145px;margin-bottom:15px}.report-donut-center strong{font-size:30px}.report-donut-center span{font-size:7px}.brief-legend>div{font-size:8px;margin:5px 0}.brief-table{font-size:8px}.brief-table th,.brief-table td{padding:8px 4px}.brief-table thead th{font-size:7px}.brief-readouts{grid-template-columns:repeat(3,1fr);gap:16px;margin-top:15px;padding-top:10px}.brief-readouts>div+div{padding-left:16px;border-left:1px solid var(--report-line)}.brief-readouts p,.brief-readouts span{font-size:8px}.brief-funnel>div{grid-template-columns:120px 1fr 130px;gap:12px;padding:8px 0}.brief-funnel b{font-size:9px}.brief-funnel small{font-size:7px}.brief-funnel strong{font-size:14px}.brief-funnel-track{height:14px}.brief-product-grid{grid-template-columns:1fr 1fr;gap:20px;break-inside:avoid}.brief-product{padding:10px 0}.brief-product h5{font-size:12px}.brief-product p,.brief-product-value span{font-size:8px}.brief-product-value strong{font-size:20px}.brief-capital-grid{grid-template-columns:repeat(4,1fr);gap:0;padding:12px 0;break-inside:avoid}.brief-capital-grid strong{font-size:19px}.brief-capital-grid span,.brief-capital-grid small{font-size:8px}.brief-holdings-grid{grid-template-columns:repeat(4,1fr);gap:16px;break-inside:avoid}.brief-holdings-grid strong{font-size:22px}.brief-holdings-grid span,.brief-holdings-grid p{font-size:8px}.brief-valuation{padding:10px 12px}.brief-valuation strong{font-size:20px}.brief-valuation span{font-size:8px}.brief-trend-grid{grid-template-columns:1fr 1fr;gap:18px}.report-sparkline{height:135px}.brief-trend-grid h5{font-size:10px}.report-chart-value strong{font-size:18px}.report-chart-value span{font-size:8px}.brief-assurance{font-size:8px}.brief-control-summary strong{font-size:9px}.brief-check-list>div{font-size:8px;padding:5px 0}.brief-check-list b,.brief-control-summary span{font-size:7px}.report-footnote{grid-template-columns:55px 1fr;gap:8px;font-size:7px}.report-footnote small{grid-column:2}tr,.brief-readouts,.brief-asset-layout{break-inside:avoid}}
+
+/* Match the report PDF's Times numerals and keep dashboard figures on even baselines. */
+.shareholder-report .report-kpi strong,
+.shareholder-report .report-donut-center strong,
+.shareholder-report .brief-funnel strong,
+.shareholder-report .brief-product-value strong,
+.shareholder-report .brief-capital-grid strong,
+.shareholder-report .brief-holdings-grid strong,
+.shareholder-report .brief-valuation strong,
+.shareholder-report .report-chart-value strong {
+  font-family: "Times New Roman", Times, serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  font-synthesis: none;
+  line-height: 1.2;
+  font-style: normal;
+}
+
+.shareholder-report .brief-product-value strong,
+.shareholder-report .brief-capital-grid strong,
+.shareholder-report .brief-holdings-grid strong,
+.shareholder-report .brief-valuation strong,
+.shareholder-report .report-chart-value strong {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+@media print {
+  .shareholder-report .report-kpi strong,
+  .shareholder-report .report-donut-center strong,
+  .shareholder-report .brief-funnel strong,
+  .shareholder-report .brief-product-value strong,
+  .shareholder-report .brief-capital-grid strong,
+  .shareholder-report .brief-holdings-grid strong,
+  .shareholder-report .brief-valuation strong,
+  .shareholder-report .report-chart-value strong {
+    font-family: "Times New Roman", Times, serif;
+    font-variant-numeric: lining-nums tabular-nums;
+    font-synthesis: none;
+  }
+}
