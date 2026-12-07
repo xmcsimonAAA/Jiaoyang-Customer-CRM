@@ -209,9 +209,9 @@ def test_fixed_placement_totals_ignore_uploads_and_old_report_overrides(client):
     for as_of in ('2026-09-11', '2026-11-09'):
         report = client.get('/api/workspace/dashboard/report', params={'as_of': as_of}).json()
         assert report['historical'] == dict(fixed=True,
-            signed=dict(count=376, amount=44541833), converted=dict(count=107, amount=12759138),
-            dropped=dict(count=269, amount=31782695), pending=dict(count=0, amount=0))
-        assert report['kpis']['placementConvertedAmount'] == 12759138
+            signed=dict(count=376, amount=44541833), converted=dict(count=106, amount=12556288.8),
+            dropped=dict(count=270, amount=31985544.2), pending=dict(count=0, amount=0))
+        assert report['kpis']['placementConvertedAmount'] == 12556288.8
         assert not any(o['key'].startswith('historical') for o in report['correctionOptions'])
         assert not report['adjustments']
         assert all(c['status']=='pass' for c in report['checks'] if c['key'].startswith('historical'))
@@ -276,7 +276,7 @@ def test_legacy_block_executions_are_included_without_polluting_fixed_placement(
     result=client.get('/api/workspace/dashboard/report?as_of=2026-10-30').json()
     assert result['products']['block']['converted']==dict(count=1,amount=90)
     assert result['products']['block']['signed']==dict(count=1,amount=100)
-    assert result['historical']['converted']==dict(count=107,amount=12759138)
+    assert result['historical']['converted']==dict(count=106,amount=12556288.8)
     assert client.get('/api/workspace/dashboard/report?as_of=2026-09-11').json()['products']['block']['converted']['count']==0
     # The same migrated trade in the new card must not be added twice.
     publish(client,[icc(amount='0')])

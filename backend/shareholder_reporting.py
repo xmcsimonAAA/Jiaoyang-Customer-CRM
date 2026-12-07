@@ -8,8 +8,8 @@ from fastapi import HTTPException
 # archived customer records and current assets are never rewritten.
 FINAL_PLACEMENT = {
     'signed': {'count': 376, 'amount': 44541833},
-    'converted': {'count': 107, 'amount': 12759138},
-    'dropped': {'count': 269, 'amount': 31782695},
+    'converted': {'count': 106, 'amount': 12556288.8},
+    'dropped': {'count': 270, 'amount': 31985544.2},
     'pending': {'count': 0, 'amount': 0},
 }
 
